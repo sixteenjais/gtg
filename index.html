@@ -1,0 +1,1935 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Grace the Groove – Interval Timer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono for crisp tabular numbers -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Prevent accidental text selection and pull-to-refresh on mobile */
+        body {
+            overscroll-behavior-y: contain;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        input, select {
+            user-select: text;
+        }
+        /* Smooth color transitions for visual state coding */
+        .state-transition {
+            transition: background-color 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                        border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                        box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        /* Crisp visual flash & pulse when a new set begins */
+        @keyframes setStartFlash {
+            0% {
+                opacity: 0.75;
+            }
+            100% {
+                opacity: 0;
+            }
+        }
+        @keyframes setNumberPop {
+            0% {
+                transform: scale(1.14);
+                filter: brightness(1.3);
+            }
+            100% {
+                transform: scale(1);
+                filter: brightness(1);
+            }
+        }
+        .animate-set-flash {
+            animation: setStartFlash 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .animate-number-pop {
+            animation: setNumberPop 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* Subtle pulsing border/glow for the final set */
+        @keyframes finalSetPulse {
+            0%, 100% {
+                box-shadow: 0 10px 28px -4px rgba(245, 158, 11, 0.28);
+            }
+            50% {
+                box-shadow: 0 10px 36px -2px rgba(245, 158, 11, 0.55);
+            }
+        }
+        .animate-final-set {
+            animation: finalSetPulse 1.6s ease-in-out infinite;
+        }
+        /* Tabular nums prevent horizontal jitter during countdown */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-[100dvh] flex flex-col font-sans antialiased">
+
+    <!-- Top Navigation / Header -->
+    <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-3.5 py-2">
+        <div class="max-w-md mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-black text-base">
+                    G
+                </div>
+                <div>
+                    <h1 class="text-sm font-extrabold tracking-tight leading-none text-white">GRACE THE GROOVE</h1>
+                    <p class="text-[10px] font-medium text-slate-400 tracking-wider uppercase mt-0.5">Max Volume • 5 Min</p>
+                </div>
+            </div>
+
+            <!-- Status badges & Mute button -->
+            <div class="flex items-center gap-1.5">
+                <!-- Interactive Wake Lock toggle button (visible on all screen sizes) -->
+                <button id="wakeLockToggleBtn" type="button" aria-label="Toggle Screen Awake"
+                    title="Keep screen awake during workouts"
+                    class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-slate-700/80 text-[11px] font-bold text-slate-300 transition">
+                    <span id="wakeLockDot" class="w-2 h-2 rounded-full bg-slate-500 transition-colors"></span>
+                    <span id="wakeLockLabel">Screen: OFF</span>
+                </button>
+
+                <!-- Sound toggle button -->
+                <button id="muteToggleBtn" type="button" aria-label="Toggle sound"
+                    class="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-slate-700/80 text-slate-200 transition">
+                    <!-- Sound ON icon -->
+                    <svg id="iconSoundOn" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"></path>
+                    </svg>
+                    <!-- Sound OFF icon -->
+                    <svg id="iconSoundOff" class="w-4 h-4 text-rose-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Tabs: Workout / History / Table -->
+        <nav class="max-w-md mx-auto mt-2 grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+            <button type="button" data-tab="timer" class="tab-btn py-1.5 px-3 rounded-lg text-xs font-bold transition bg-slate-800 text-white shadow">
+                Workout
+            </button>
+            <button type="button" data-tab="history" class="tab-btn py-1.5 px-3 rounded-lg text-xs font-bold transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5">
+                <span>History</span>
+                <span id="historyCountBadge" class="px-1.5 py-0.2 rounded-full bg-slate-800 text-[10px] text-emerald-400">0</span>
+            </button>
+            <button type="button" data-tab="table" class="tab-btn py-1.5 px-3 rounded-lg text-xs font-bold transition text-slate-400 hover:text-slate-200">
+                Table (0–31)
+            </button>
+        </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-md mx-auto px-3.5 py-2.5 flex flex-col gap-2.5 pb-4">
+
+        <!-- ==================== TAB 1: WORKOUT ==================== -->
+        <section id="tab-timer" class="flex-1 flex flex-col gap-2.5">
+
+            <!-- Compact Active Summary Bar (shown automatically while workout is active so timer + controls fit cleanly) -->
+            <div id="activeSetupSummaryBar" class="hidden bg-slate-900/95 border border-slate-800 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                    <span id="activeSummaryExercise" class="text-xs font-extrabold text-white truncate">Pull-ups</span>
+                    <span class="text-slate-600">•</span>
+                    <span id="activeSummaryLevel" class="text-xs font-extrabold text-emerald-400 shrink-0">Level 1</span>
+                </div>
+                <span id="activeSummaryMeta" class="text-[11px] font-mono font-bold text-slate-400 shrink-0">1 rep / 60s</span>
+            </div>
+
+            <!-- Exercise & Level Setup Card (compact layout so START button is immediately visible without scrolling) -->
+            <div id="setupPanel" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label for="exerciseSelect" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Exercise</label>
+                    <span id="bestLevelBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                        Best: None yet
+                    </span>
+                </div>
+
+                <div class="flex gap-1.5">
+                    <select id="exerciseSelect" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-emerald-500">
+                        <!-- Populated dynamically via JS -->
+                    </select>
+
+                    <!-- Delete custom exercise button (only visible when a custom exercise is selected) -->
+                    <button id="deleteCustomExerciseBtn" type="button" aria-label="Delete custom exercise" title="Delete custom exercise"
+                        class="hidden px-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 active:scale-95 border border-rose-700/60 text-rose-300 flex items-center justify-center gap-1 text-xs font-bold transition shrink-0">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                        </svg>
+                        <span class="hidden sm:inline">Delete</span>
+                    </button>
+                </div>
+
+                <!-- Inline confirmation prompt for deleting a custom exercise -->
+                <div id="deleteExerciseConfirmBox" class="hidden bg-rose-950/60 border border-rose-500/40 rounded-xl p-2 flex items-center justify-between gap-2">
+                    <span id="deleteExerciseConfirmText" class="text-xs text-rose-200 font-semibold truncate">Delete this exercise?</span>
+                    <div class="flex gap-1.5 shrink-0">
+                        <button id="cancelDeleteExerciseBtn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold text-slate-200">Cancel</button>
+                        <button id="confirmDeleteExerciseBtn" type="button" class="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-bold text-white">Delete</button>
+                    </div>
+                </div>
+
+                <!-- Custom exercise input & Manage Custom Exercises chips (hidden by default) -->
+                <div id="customExerciseRow" class="hidden flex flex-col gap-2 bg-slate-950/60 border border-slate-800 rounded-xl p-2">
+                    <div class="flex gap-2">
+                        <input id="customExerciseInput" type="text" placeholder="Enter exercise name (e.g., Dips)" maxlength="35"
+                            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+                        <button id="saveCustomExerciseBtn" type="button"
+                            class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold active:scale-95 transition">
+                            Save
+                        </button>
+                    </div>
+                    <!-- Manage Custom Exercises chip bar (visible when custom exercises exist) -->
+                    <div id="manageCustomExercisesSection" class="hidden pt-1.5 border-t border-slate-800/80">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Manage Custom Exercises</div>
+                        <div id="customExercisesChipList" class="flex flex-wrap gap-1.5">
+                            <!-- Populated dynamically via JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Level Selection & Stepper Controls -->
+                <div class="pt-1.5 border-t border-slate-800/80 flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="levelSelect" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Level (1–31)</label>
+                        <div class="flex items-center gap-1.5">
+                            <span id="levelCompletedTag" class="hidden text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/30">
+                                ✅ COMPLETED
+                            </span>
+                            <button id="prepToggleBtn" type="button" title="Toggle Get Ready countdown duration"
+                                class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition">
+                                Prep: <span id="prepDurationLabel">5s</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                        <button id="levelMinusBtn" type="button" aria-label="Previous level"
+                            class="w-10 h-10 rounded-xl bg-slate-950 hover:bg-slate-800 active:scale-95 border border-slate-700 text-slate-200 font-black text-lg flex items-center justify-center transition shrink-0">
+                            −
+                        </button>
+                        <select id="levelSelect" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-sm font-semibold text-white focus:outline-none focus:border-emerald-500">
+                            <!-- Populated dynamically via JS -->
+                        </select>
+                        <button id="levelPlusBtn" type="button" aria-label="Next level"
+                            class="w-10 h-10 rounded-xl bg-slate-950 hover:bg-slate-800 active:scale-95 border border-slate-700 text-slate-200 font-black text-lg flex items-center justify-center transition shrink-0">
+                            +
+                        </button>
+                    </div>
+
+                    <!-- Level Summary Metrics -->
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl py-1 px-2 text-center">
+                            <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Reps / Set</div>
+                            <div id="infoReps" class="text-xs font-black text-white font-mono">1</div>
+                        </div>
+                        <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl py-1 px-2 text-center">
+                            <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Every</div>
+                            <div id="infoInterval" class="text-xs font-black text-emerald-400 font-mono">60s</div>
+                        </div>
+                        <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl py-1 px-2 text-center">
+                            <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Total Reps</div>
+                            <div id="infoTotal" class="text-xs font-black text-amber-300 font-mono">5</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MAIN TIMER CARD (Yellow = Get Ready, Green = Active Interval, Amber/Gold = Final Set, Red = 3-2-1 Countdown) -->
+            <div id="timerCard" class="state-transition bg-slate-900 border-2 border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col items-center justify-between text-center shadow-xl relative overflow-hidden">
+
+                <!-- Visual Flash Overlay triggered on every new set start -->
+                <div id="setFlashOverlay" class="pointer-events-none absolute inset-0 bg-white opacity-0 z-20 rounded-3xl"></div>
+
+                <!-- Top status bar inside timer card -->
+                <div class="w-full flex items-center justify-between text-[11px] font-bold uppercase tracking-wider z-10">
+                    <span id="phaseBadge" class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                        READY TO START
+                    </span>
+                    <span class="text-slate-300 font-mono text-xs sm:text-sm">
+                        Left: <span id="totalRemainingDisplay" class="font-extrabold text-white">05:00</span>
+                    </span>
+                </div>
+
+                <!-- Instruction banner -->
+                <div class="mt-2 z-10">
+                    <div id="actionHeadline" class="text-lg sm:text-xl font-black tracking-tight uppercase text-white leading-snug">
+                        Select level & press Start
+                    </div>
+                    <div id="actionSubline" class="text-xs font-medium text-slate-300/90 mt-0.5">
+                        1 rep every 60s for 5 minutes
+                    </div>
+                </div>
+
+                <!-- Large Interval Countdown -->
+                <div class="my-2 z-10 w-full">
+                    <div id="intervalCountdownDisplay" class="font-mono font-extrabold text-6xl sm:text-7xl tracking-tighter tabular-nums text-white leading-none drop-shadow">
+                        60.0
+                    </div>
+                    <div class="text-[10px] font-bold uppercase tracking-widest text-slate-300/80 mt-1">
+                        Seconds until next set
+                    </div>
+
+                    <!-- Interval Progress Bar -->
+                    <div class="w-full h-2.5 bg-black/30 rounded-full overflow-hidden mt-2 border border-white/10">
+                        <div id="intervalProgressBar" class="h-full bg-emerald-400 rounded-full transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Live Set & Cumulative Rep Counter -->
+                <div class="w-full grid grid-cols-2 gap-2 pt-2 border-t border-white/10 z-10">
+                    <div id="setCounterBox" class="bg-black/25 backdrop-blur-sm rounded-2xl py-2 px-3 border border-white/10 transition-colors">
+                        <div id="setCounterLabel" class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Set</div>
+                        <div class="text-lg sm:text-xl font-black text-white tabular-nums">
+                            <span id="currentSetDisplay">0</span> <span class="text-xs font-semibold text-slate-300">of <span id="totalSetsDisplay">5</span></span>
+                        </div>
+                    </div>
+                    <div class="bg-black/25 backdrop-blur-sm rounded-2xl py-2 px-3 border border-white/10">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Reps Logged</div>
+                        <div class="text-lg sm:text-xl font-black text-white tabular-nums">
+                            <span id="completedRepsDisplay">0</span> <span class="text-xs font-semibold text-slate-300">/ <span id="targetRepsDisplay">5</span></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Overall 5-minute progress bar at bottom -->
+                <div class="w-full mt-2 z-10">
+                    <div class="flex justify-between text-[10px] font-bold text-slate-300/80 mb-1">
+                        <span>OVERALL PROGRESS</span>
+                        <span id="overallPercentDisplay">0%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-black/30 rounded-full overflow-hidden">
+                        <div id="overallProgressBar" class="h-full bg-white/80 rounded-full transition-all duration-150" style="width: 0%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sticky Thumb-friendly Control Buttons (always visible without scrolling) -->
+            <div class="sticky bottom-2 z-20 grid grid-cols-3 gap-2 pt-0.5 bg-slate-950/90 backdrop-blur-md rounded-2xl">
+                <button id="startPauseBtn" type="button"
+                    class="col-span-2 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wide uppercase shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition">
+                    <svg id="playIcon" class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"/>
+                    </svg>
+                    <svg id="pauseIcon" class="w-6 h-6 hidden" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                    </svg>
+                    <span id="startPauseLabel">START</span>
+                </button>
+
+                <button id="resetBtn" type="button"
+                    class="h-14 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-700 text-slate-200 font-extrabold text-sm uppercase tracking-wider flex flex-col items-center justify-center transition">
+                    <span>RESET</span>
+                    <span id="resetConfirmHint" class="hidden text-[10px] text-rose-400 font-bold mt-0.5">Tap again!</span>
+                </button>
+            </div>
+
+            <!-- Post-workout completion banner (hidden until finished) -->
+            <div id="workoutCompleteBanner" class="hidden bg-emerald-950/80 border border-emerald-500/50 rounded-2xl p-3.5 flex flex-col gap-2.5">
+                <div class="flex items-start gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black text-lg shrink-0">
+                        ✓
+                    </div>
+                    <div>
+                        <h3 class="font-extrabold text-white text-sm">Workout Completed & Saved!</h3>
+                        <p id="completeSummaryText" class="text-xs text-emerald-200 mt-0.5">
+                            You completed Level 1 (5 reps) of Pull-ups.
+                        </p>
+                    </div>
+                </div>
+                <button id="nextLevelQuickBtn" type="button"
+                    class="w-full py-2 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs uppercase tracking-wider active:scale-95 transition">
+                    Prepare Next Level →
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 2: HISTORY ==================== -->
+        <section id="tab-history" class="hidden flex flex-col gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h2 class="text-base font-extrabold text-white">Personal Records (Highest Level)</h2>
+                        <p class="text-xs text-slate-400">Automatically updated when a 5-min session finishes</p>
+                    </div>
+                </div>
+                <div id="recordsContainer" class="flex flex-col gap-2">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-extrabold text-white">Workout Log</h2>
+                        <p id="historySubtitle" class="text-[11px] text-slate-400">Showing recent workouts</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="exportCsvBtn" type="button"
+                            class="text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-40 disabled:pointer-events-none px-2.5 py-1.5 rounded-lg bg-emerald-950/50 border border-emerald-700/50 flex items-center gap-1 transition active:scale-95">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"></path>
+                            </svg>
+                            <span>Export CSV</span>
+                        </button>
+                        <button id="clearHistoryBtn" type="button"
+                            class="text-xs font-bold text-rose-400 hover:text-rose-300 disabled:opacity-40 disabled:pointer-events-none px-2.5 py-1.5 rounded-lg bg-rose-950/40 border border-rose-800/40 transition active:scale-95">
+                            Clear All
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Inline confirmation for Clear All (no window.confirm) -->
+                <div id="clearHistoryConfirmBox" class="hidden bg-rose-950/60 border border-rose-500/40 rounded-xl p-3 flex items-center justify-between gap-2">
+                    <span class="text-xs text-rose-200 font-semibold">Delete your entire workout history?</span>
+                    <div class="flex gap-1.5">
+                        <button id="cancelClearHistoryBtn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold text-slate-200">Cancel</button>
+                        <button id="confirmClearHistoryBtn" type="button" class="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-bold text-white">Yes, delete</button>
+                    </div>
+                </div>
+
+                <div id="historyListContainer" class="flex flex-col gap-2">
+                    <!-- Populated dynamically -->
+                </div>
+
+                <!-- Toggle button for showing 20 recent vs all workouts -->
+                <button id="toggleHistoryLimitBtn" type="button"
+                    class="hidden w-full py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] border border-slate-700/80 text-xs font-bold text-slate-200 transition">
+                    Show all
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 3: COMPLETE TABLE ==================== -->
+        <section id="tab-table" class="hidden flex flex-col gap-3">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <h2 class="text-base font-extrabold text-white">Grace the Groove Table</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Levels 1–31 run for exactly 5 minutes (300s). Tap any level to select it.</p>
+
+                <div class="mt-3 overflow-hidden rounded-xl border border-slate-800">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-950 text-slate-400 uppercase text-[11px] tracking-wider border-b border-slate-800">
+                                <th class="py-2.5 px-3 font-extrabold">Level</th>
+                                <th class="py-2.5 px-2 font-extrabold text-center">Reps</th>
+                                <th class="py-2.5 px-2 font-extrabold text-center">Every (s)</th>
+                                <th class="py-2.5 px-3 font-extrabold text-right">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fullTableBody" class="divide-y divide-slate-800/70">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Toast Notification (replaces alert()) -->
+    <div id="toastMessage" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300 bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-xl border border-slate-700 whitespace-nowrap">
+        Notification
+    </div>
+
+    <script>
+        /**
+         * GRACE THE GROOVE DATA (Levels 1 to 31)
+         * Every active level is 300 seconds (5 minutes): Total = (300 / Every) * Reps
+         */
+        const GTG_LEVELS = [
+            { level: 1,  reps: 1, interval: 60, total: 5 },
+            { level: 2,  reps: 1, interval: 30, total: 10 },
+            { level: 3,  reps: 1, interval: 25, total: 12 },
+            { level: 4,  reps: 1, interval: 20, total: 15 },
+            { level: 5,  reps: 1, interval: 15, total: 20 },
+            { level: 6,  reps: 2, interval: 30, total: 20 },
+            { level: 7,  reps: 2, interval: 25, total: 24 },
+            { level: 8,  reps: 1, interval: 12, total: 25 },
+            { level: 9,  reps: 1, interval: 10, total: 30 },
+            { level: 10, reps: 2, interval: 20, total: 30 },
+            { level: 11, reps: 3, interval: 30, total: 30 },
+            { level: 12, reps: 3, interval: 25, total: 36 },
+            { level: 13, reps: 2, interval: 15, total: 40 },
+            { level: 14, reps: 4, interval: 30, total: 40 },
+            { level: 15, reps: 3, interval: 20, total: 45 },
+            { level: 16, reps: 2, interval: 12, total: 50 },
+            { level: 17, reps: 5, interval: 30, total: 50 },
+            { level: 18, reps: 1, interval: 5,  total: 60 },
+            { level: 19, reps: 2, interval: 10, total: 60 },
+            { level: 20, reps: 3, interval: 15, total: 60 },
+            { level: 21, reps: 4, interval: 20, total: 60 },
+            { level: 22, reps: 5, interval: 25, total: 60 },
+            { level: 23, reps: 3, interval: 12, total: 75 },
+            { level: 24, reps: 5, interval: 20, total: 75 },
+            { level: 25, reps: 4, interval: 15, total: 80 },
+            { level: 26, reps: 3, interval: 10, total: 90 },
+            { level: 27, reps: 4, interval: 12, total: 100 },
+            { level: 28, reps: 5, interval: 15, total: 100 },
+            { level: 29, reps: 4, interval: 10, total: 120 },
+            { level: 30, reps: 5, interval: 12, total: 125 },
+            { level: 31, reps: 5, interval: 10, total: 150 }
+        ];
+
+        const PRESET_EXERCISES = [
+            'Pull-ups',
+            'Clean & Jerk (Grace)',
+            'Kettlebell Swings',
+            'Burpees',
+            'Push-ups',
+            'Muscle-ups',
+            'Thrusters'
+        ];
+
+        const WORKOUT_DURATION_SEC = 300; // 5 minutes
+        const RECENT_HISTORY_LIMIT = 20;  // Default number of recent workouts displayed
+
+        // LocalStorage keys
+        const STORAGE_KEYS = {
+            HISTORY: 'gtg_workout_history_v1',
+            EXERCISES: 'gtg_custom_exercises_v1',
+            SELECTED_EX: 'gtg_selected_exercise_v1',
+            SELECTED_LVL: 'gtg_selected_level_v1',
+            EXERCISE_LEVELS: 'gtg_exercise_levels_v1',
+            PREP_SEC: 'gtg_prep_seconds_v1',
+            MUTED: 'gtg_sound_muted_v1',
+            WAKE_PREF: 'gtg_wake_lock_pref_v1'
+        };
+
+        // App state
+        const state = {
+            selectedLevel: 1,
+            selectedExercise: 'Pull-ups',
+            exerciseLevels: {}, // Per-exercise remembered level map { [exerciseName]: level }
+            customExercises: [],
+            history: [],
+            showAllHistory: false, // Toggle between top 20 recent and full log
+            prepDuration: 5, // 5s or 10s
+            isMuted: false,
+            wakeLockDesired: false,
+            wakeLockSentinel: null,
+            noSleepVideo: null,
+            noSleepCanvas: null,
+            noSleepInterval: null,
+
+            // Timer execution state
+            status: 'idle', // 'idle' | 'prep' | 'running' | 'paused' | 'finished'
+            phaseStartTimestamp: 0,
+            elapsedBeforePauseMs: 0,
+            timerIntervalId: null,
+            lastSetIndex: -1,
+            lastBeepSecond: null,
+            resetConfirmTimeout: null
+        };
+
+        // Cached DOM references
+        const dom = {
+            // Header & tabs
+            wakeLockToggleBtn: document.getElementById('wakeLockToggleBtn'),
+            wakeLockDot: document.getElementById('wakeLockDot'),
+            wakeLockLabel: document.getElementById('wakeLockLabel'),
+            muteToggleBtn: document.getElementById('muteToggleBtn'),
+            iconSoundOn: document.getElementById('iconSoundOn'),
+            iconSoundOff: document.getElementById('iconSoundOff'),
+            historyCountBadge: document.getElementById('historyCountBadge'),
+            tabBtns: document.querySelectorAll('.tab-btn'),
+            tabTimer: document.getElementById('tab-timer'),
+            tabHistory: document.getElementById('tab-history'),
+            tabTable: document.getElementById('tab-table'),
+
+            // Setup controls
+            exerciseSelect: document.getElementById('exerciseSelect'),
+            bestLevelBadge: document.getElementById('bestLevelBadge'),
+            deleteCustomExerciseBtn: document.getElementById('deleteCustomExerciseBtn'),
+            deleteExerciseConfirmBox: document.getElementById('deleteExerciseConfirmBox'),
+            deleteExerciseConfirmText: document.getElementById('deleteExerciseConfirmText'),
+            cancelDeleteExerciseBtn: document.getElementById('cancelDeleteExerciseBtn'),
+            confirmDeleteExerciseBtn: document.getElementById('confirmDeleteExerciseBtn'),
+            customExerciseRow: document.getElementById('customExerciseRow'),
+            customExerciseInput: document.getElementById('customExerciseInput'),
+            saveCustomExerciseBtn: document.getElementById('saveCustomExerciseBtn'),
+            manageCustomExercisesSection: document.getElementById('manageCustomExercisesSection'),
+            customExercisesChipList: document.getElementById('customExercisesChipList'),
+            levelCompletedTag: document.getElementById('levelCompletedTag'),
+            prepToggleBtn: document.getElementById('prepToggleBtn'),
+            prepDurationLabel: document.getElementById('prepDurationLabel'),
+            levelMinusBtn: document.getElementById('levelMinusBtn'),
+            levelSelect: document.getElementById('levelSelect'),
+            levelPlusBtn: document.getElementById('levelPlusBtn'),
+            infoReps: document.getElementById('infoReps'),
+            infoInterval: document.getElementById('infoInterval'),
+            infoTotal: document.getElementById('infoTotal'),
+            setupPanel: document.getElementById('setupPanel'),
+            activeSetupSummaryBar: document.getElementById('activeSetupSummaryBar'),
+            activeSummaryExercise: document.getElementById('activeSummaryExercise'),
+            activeSummaryLevel: document.getElementById('activeSummaryLevel'),
+            activeSummaryMeta: document.getElementById('activeSummaryMeta'),
+
+            // Timer card
+            timerCard: document.getElementById('timerCard'),
+            setFlashOverlay: document.getElementById('setFlashOverlay'),
+            phaseBadge: document.getElementById('phaseBadge'),
+            totalRemainingDisplay: document.getElementById('totalRemainingDisplay'),
+            actionHeadline: document.getElementById('actionHeadline'),
+            actionSubline: document.getElementById('actionSubline'),
+            intervalCountdownDisplay: document.getElementById('intervalCountdownDisplay'),
+            intervalProgressBar: document.getElementById('intervalProgressBar'),
+            setCounterBox: document.getElementById('setCounterBox'),
+            setCounterLabel: document.getElementById('setCounterLabel'),
+            currentSetDisplay: document.getElementById('currentSetDisplay'),
+            totalSetsDisplay: document.getElementById('totalSetsDisplay'),
+            completedRepsDisplay: document.getElementById('completedRepsDisplay'),
+            targetRepsDisplay: document.getElementById('targetRepsDisplay'),
+            overallPercentDisplay: document.getElementById('overallPercentDisplay'),
+            overallProgressBar: document.getElementById('overallProgressBar'),
+
+            // Controls & completion banner
+            startPauseBtn: document.getElementById('startPauseBtn'),
+            playIcon: document.getElementById('playIcon'),
+            pauseIcon: document.getElementById('pauseIcon'),
+            startPauseLabel: document.getElementById('startPauseLabel'),
+            resetBtn: document.getElementById('resetBtn'),
+            resetConfirmHint: document.getElementById('resetConfirmHint'),
+            workoutCompleteBanner: document.getElementById('workoutCompleteBanner'),
+            completeSummaryText: document.getElementById('completeSummaryText'),
+            nextLevelQuickBtn: document.getElementById('nextLevelQuickBtn'),
+
+            // History tab
+            recordsContainer: document.getElementById('recordsContainer'),
+            historySubtitle: document.getElementById('historySubtitle'),
+            historyListContainer: document.getElementById('historyListContainer'),
+            toggleHistoryLimitBtn: document.getElementById('toggleHistoryLimitBtn'),
+            exportCsvBtn: document.getElementById('exportCsvBtn'),
+            clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+            clearHistoryConfirmBox: document.getElementById('clearHistoryConfirmBox'),
+            cancelClearHistoryBtn: document.getElementById('cancelClearHistoryBtn'),
+            confirmClearHistoryBtn: document.getElementById('confirmClearHistoryBtn'),
+
+            // Full table tab
+            fullTableBody: document.getElementById('fullTableBody'),
+
+            // Toast
+            toastMessage: document.getElementById('toastMessage')
+        };
+
+        /* ==================== WEB AUDIO SYNTHESIZER & HAPTICS ==================== */
+        let audioCtx = null;
+
+        function ensureAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        function playTone(frequency, durationSec, type = 'sine', volume = 0.4, delaySec = 0) {
+            if (state.isMuted) return;
+            try {
+                ensureAudioContext();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime + delaySec;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                osc.type = type;
+                osc.frequency.setValueAtTime(frequency, now);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start(now);
+                osc.stop(now + durationSec + 0.02);
+            } catch (e) {
+                // Ignore audio errors on restricted devices
+            }
+        }
+
+        // Short countdown beep for 3, 2, 1
+        function playCountdownBeep() {
+            playTone(587.33, 0.12, 'triangle', 0.35); // D5
+            triggerHaptic(35);
+        }
+
+        // Distinct higher GO cue at the start of every new set
+        function playGoSignal() {
+            playTone(987.77, 0.28, 'sine', 0.5); // B5
+            playTone(1318.51, 0.25, 'sine', 0.35, 0.06); // E6 harmonic
+            triggerHaptic([120, 40, 120]);
+        }
+
+        // Special triple-chime cue when the FINAL set begins
+        function playFinalSetSignal() {
+            playTone(987.77, 0.2, 'sine', 0.5, 0.0);    // B5
+            playTone(1318.51, 0.2, 'sine', 0.5, 0.11);  // E6
+            playTone(1567.98, 0.34, 'sine', 0.55, 0.22); // G6
+            triggerHaptic([140, 50, 140, 50, 200]);
+        }
+
+        // Victory fanfare upon completing 5 minutes
+        function playVictoryFanfare() {
+            playTone(523.25, 0.18, 'triangle', 0.45, 0.0);   // C5
+            playTone(659.25, 0.18, 'triangle', 0.45, 0.14);  // E5
+            playTone(783.99, 0.18, 'triangle', 0.45, 0.28);  // G5
+            playTone(1046.50, 0.45, 'triangle', 0.55, 0.42); // C6
+            triggerHaptic([150, 60, 150, 60, 300]);
+        }
+
+        function triggerHaptic(pattern) {
+            if (navigator.vibrate) {
+                try {
+                    navigator.vibrate(pattern);
+                } catch (e) {}
+            }
+        }
+
+        // Crisp visual flash & number pop when a new set starts
+        function triggerSetStartFlash() {
+            dom.setFlashOverlay.classList.remove('animate-set-flash');
+            dom.intervalCountdownDisplay.classList.remove('animate-number-pop');
+            void dom.setFlashOverlay.offsetWidth; // Force reflow to restart animation
+            dom.setFlashOverlay.classList.add('animate-set-flash');
+            dom.intervalCountdownDisplay.classList.add('animate-number-pop');
+        }
+
+        /* ==================== SCREEN WAKE LOCK + iOS/SAFARI FALLBACK ==================== */
+        function updateWakeLockUI(isActive, modeLabel = '') {
+            if (isActive) {
+                dom.wakeLockToggleBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900/80 active:scale-95 border border-emerald-500/60 text-[11px] font-extrabold text-emerald-300 transition shadow-sm shadow-emerald-500/10';
+                dom.wakeLockDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                dom.wakeLockLabel.textContent = modeLabel ? `Screen: ON (${modeLabel})` : 'Screen: ON';
+            } else {
+                dom.wakeLockToggleBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-slate-700/80 text-[11px] font-bold text-slate-400 transition';
+                dom.wakeLockDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                dom.wakeLockLabel.textContent = 'Screen: OFF';
+            }
+        }
+
+        function startFallbackNoSleepVideo() {
+            if (state.noSleepVideo && !state.noSleepVideo.paused) return true;
+            try {
+                if (!state.noSleepCanvas) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 16;
+                    canvas.height = 16;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#020617';
+                    ctx.fillRect(0, 0, 16, 16);
+                    state.noSleepCanvas = canvas;
+                }
+
+                if (!state.noSleepVideo) {
+                    const video = document.createElement('video');
+                    video.setAttribute('playsinline', '');
+                    video.setAttribute('muted', '');
+                    video.muted = true;
+                    video.loop = true;
+                    video.style.position = 'fixed';
+                    video.style.width = '1px';
+                    video.style.height = '1px';
+                    video.style.opacity = '0.01';
+                    video.style.pointerEvents = 'none';
+                    video.style.bottom = '0';
+                    video.style.left = '0';
+
+                    if (state.noSleepCanvas.captureStream) {
+                        video.srcObject = state.noSleepCanvas.captureStream(1);
+                    }
+                    document.body.appendChild(video);
+                    state.noSleepVideo = video;
+                }
+
+                if (!state.noSleepInterval) {
+                    let toggle = false;
+                    state.noSleepInterval = setInterval(() => {
+                        if (!state.noSleepCanvas) return;
+                        const ctx = state.noSleepCanvas.getContext('2d');
+                        toggle = !toggle;
+                        ctx.fillStyle = toggle ? '#020617' : '#03071e';
+                        ctx.fillRect(0, 0, 16, 16);
+                    }, 1000);
+                }
+
+                const playPromise = state.noSleepVideo.play();
+                if (playPromise !== undefined) {
+                    playPromise.catch(() => {});
+                }
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function stopFallbackNoSleepVideo() {
+            if (state.noSleepInterval) {
+                clearInterval(state.noSleepInterval);
+                state.noSleepInterval = null;
+            }
+            if (state.noSleepVideo) {
+                try {
+                    state.noSleepVideo.pause();
+                } catch (e) {}
+            }
+        }
+
+        async function requestWakeLock(userInitiated = false) {
+            let nativeSuccess = false;
+
+            if ('wakeLock' in navigator) {
+                try {
+                    if (state.wakeLockSentinel) {
+                        await state.wakeLockSentinel.release().catch(() => {});
+                        state.wakeLockSentinel = null;
+                    }
+                    state.wakeLockSentinel = await navigator.wakeLock.request('screen');
+                    nativeSuccess = true;
+                    updateWakeLockUI(true);
+
+                    state.wakeLockSentinel.addEventListener('release', () => {
+                        state.wakeLockSentinel = null;
+                        const shouldStayAwake = state.wakeLockDesired || state.status === 'prep' || state.status === 'running';
+                        if (!shouldStayAwake && (!state.noSleepVideo || state.noSleepVideo.paused)) {
+                            updateWakeLockUI(false);
+                        }
+                    });
+                } catch (err) {
+                    nativeSuccess = false;
+                }
+            }
+
+            if (!nativeSuccess) {
+                const fallbackOk = startFallbackNoSleepVideo();
+                if (fallbackOk) {
+                    updateWakeLockUI(true);
+                    if (userInitiated) {
+                        showToast('Screen Awake enabled (compatibility mode)');
+                    }
+                } else {
+                    updateWakeLockUI(false);
+                    if (userInitiated) {
+                        showToast('Browser blocked Screen Awake (check Low Power Mode)');
+                    }
+                }
+            } else if (userInitiated) {
+                showToast('Screen Awake enabled');
+            }
+        }
+
+        async function releaseWakeLock(userInitiated = false) {
+            if (state.wakeLockSentinel) {
+                try {
+                    await state.wakeLockSentinel.release();
+                } catch (e) {}
+                state.wakeLockSentinel = null;
+            }
+            stopFallbackNoSleepVideo();
+            updateWakeLockUI(false);
+            if (userInitiated) {
+                showToast('Screen Awake disabled');
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                if (state.wakeLockDesired || state.status === 'prep' || state.status === 'running') {
+                    requestWakeLock(false);
+                }
+            }
+        });
+
+        /* ==================== STORAGE & STATE MANAGEMENT ==================== */
+        function loadSavedData() {
+            try {
+                const hist = JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY) || '[]');
+                if (Array.isArray(hist)) state.history = hist;
+
+                const customEx = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXERCISES) || '[]');
+                if (Array.isArray(customEx)) state.customExercises = customEx;
+
+                const savedExLevels = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXERCISE_LEVELS) || '{}');
+                if (savedExLevels && typeof savedExLevels === 'object' && !Array.isArray(savedExLevels)) {
+                    state.exerciseLevels = savedExLevels;
+                }
+
+                const savedEx = localStorage.getItem(STORAGE_KEYS.SELECTED_EX);
+                if (savedEx) state.selectedExercise = savedEx;
+
+                const exerciseSpecificLvl = state.exerciseLevels[state.selectedExercise];
+                const savedLvl = parseInt(exerciseSpecificLvl ?? localStorage.getItem(STORAGE_KEYS.SELECTED_LVL), 10);
+                if (savedLvl >= 1 && savedLvl <= 31) {
+                    state.selectedLevel = savedLvl;
+                }
+                state.exerciseLevels[state.selectedExercise] = state.selectedLevel;
+
+                const savedPrep = parseInt(localStorage.getItem(STORAGE_KEYS.PREP_SEC), 10);
+                if (savedPrep === 5 || savedPrep === 10) state.prepDuration = savedPrep;
+
+                state.isMuted = localStorage.getItem(STORAGE_KEYS.MUTED) === 'true';
+                state.wakeLockDesired = localStorage.getItem(STORAGE_KEYS.WAKE_PREF) === 'true';
+            } catch (e) {
+                // Fallback to defaults
+            }
+        }
+
+        function setLevelForCurrentExercise(level) {
+            const clamped = Math.max(1, Math.min(31, parseInt(level, 10) || 1));
+            state.selectedLevel = clamped;
+            state.exerciseLevels[state.selectedExercise] = clamped;
+            try {
+                localStorage.setItem(STORAGE_KEYS.SELECTED_LVL, clamped);
+                localStorage.setItem(STORAGE_KEYS.EXERCISE_LEVELS, JSON.stringify(state.exerciseLevels));
+            } catch (e) {}
+        }
+
+        function getRememberedLevelForExercise(exerciseName) {
+            const saved = parseInt(state.exerciseLevels[exerciseName], 10);
+            if (saved >= 1 && saved <= 31) {
+                return saved;
+            }
+            const completedSet = getCompletedLevelsForExercise(exerciseName);
+            if (completedSet.size > 0) {
+                const highestDone = Math.max(...completedSet);
+                return Math.min(31, highestDone + 1);
+            }
+            return 1;
+        }
+
+        function saveHistory() {
+            try {
+                localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
+            } catch (e) {}
+        }
+
+        function getCurrentLevelObj() {
+            return GTG_LEVELS.find(l => l.level === state.selectedLevel) || GTG_LEVELS[0];
+        }
+
+        function getCompletedLevelsForExercise(exerciseName) {
+            const completed = new Set();
+            state.history.forEach(entry => {
+                if (entry.exercise === exerciseName && entry.completed) {
+                    completed.add(entry.level);
+                }
+            });
+            return completed;
+        }
+
+        /* ==================== UI RENDERING ==================== */
+        function isCustomExercise(name) {
+            return state.customExercises.some(ex => ex.toLowerCase() === name.toLowerCase());
+        }
+
+        function renderExerciseOptions() {
+            const allExercises = [...PRESET_EXERCISES, ...state.customExercises];
+            if (!allExercises.includes(state.selectedExercise)) {
+                state.selectedExercise = PRESET_EXERCISES[0];
+            }
+
+            dom.exerciseSelect.innerHTML = '';
+            allExercises.forEach(ex => {
+                const opt = document.createElement('option');
+                opt.value = ex;
+                opt.textContent = isCustomExercise(ex) ? `${ex} (Custom)` : ex;
+                dom.exerciseSelect.appendChild(opt);
+            });
+
+            const addOpt = document.createElement('option');
+            addOpt.value = '__ADD_CUSTOM__';
+            addOpt.textContent = '+ Add / manage custom exercises...';
+            dom.exerciseSelect.appendChild(addOpt);
+
+            dom.exerciseSelect.value = state.selectedExercise;
+            renderCustomExerciseChips();
+        }
+
+        function renderCustomExerciseChips() {
+            if (state.customExercises.length === 0) {
+                dom.manageCustomExercisesSection.classList.add('hidden');
+                dom.customExercisesChipList.innerHTML = '';
+                return;
+            }
+
+            dom.manageCustomExercisesSection.classList.remove('hidden');
+            dom.customExercisesChipList.innerHTML = '';
+
+            state.customExercises.forEach(ex => {
+                const chip = document.createElement('div');
+                chip.className = 'inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-semibold text-slate-200';
+                chip.innerHTML = `
+                    <span>${escapeHtml(ex)}</span>
+                    <button type="button" aria-label="Remove ${escapeHtml(ex)}"
+                        class="w-5 h-5 rounded-md hover:bg-rose-600/30 text-slate-400 hover:text-rose-300 flex items-center justify-center font-bold transition">
+                        ×
+                    </button>
+                `;
+                chip.querySelector('button').addEventListener('click', () => {
+                    deleteCustomExercise(ex);
+                });
+                dom.customExercisesChipList.appendChild(chip);
+            });
+        }
+
+        function deleteCustomExercise(targetName) {
+            if (!isCustomExercise(targetName)) return;
+
+            state.customExercises = state.customExercises.filter(
+                ex => ex.toLowerCase() !== targetName.toLowerCase()
+            );
+            delete state.exerciseLevels[targetName];
+            try {
+                localStorage.setItem(STORAGE_KEYS.EXERCISES, JSON.stringify(state.customExercises));
+                localStorage.setItem(STORAGE_KEYS.EXERCISE_LEVELS, JSON.stringify(state.exerciseLevels));
+            } catch (e) {}
+
+            if (state.selectedExercise.toLowerCase() === targetName.toLowerCase()) {
+                state.selectedExercise = PRESET_EXERCISES[0];
+                state.selectedLevel = getRememberedLevelForExercise(state.selectedExercise);
+                try {
+                    localStorage.setItem(STORAGE_KEYS.SELECTED_EX, state.selectedExercise);
+                    localStorage.setItem(STORAGE_KEYS.SELECTED_LVL, state.selectedLevel);
+                } catch (e) {}
+            }
+
+            dom.deleteExerciseConfirmBox.classList.add('hidden');
+            renderExerciseOptions();
+            renderLevelDropdown();
+            updateSetupUI();
+            renderFullTable();
+            showToast(`Removed "${targetName}"`);
+        }
+
+        function renderLevelDropdown() {
+            const completedSet = getCompletedLevelsForExercise(state.selectedExercise);
+            dom.levelSelect.innerHTML = '';
+
+            GTG_LEVELS.forEach(lvl => {
+                const opt = document.createElement('option');
+                opt.value = lvl.level;
+                const check = completedSet.has(lvl.level) ? ' ✅ DONE' : '';
+                const repLabel = lvl.reps === 1 ? 'rep' : 'reps';
+                opt.textContent = `Level ${lvl.level} — ${lvl.reps} ${repLabel} / ${lvl.interval}s (${lvl.total} total)${check}`;
+                dom.levelSelect.appendChild(opt);
+            });
+
+            dom.levelSelect.value = state.selectedLevel;
+        }
+
+        function updateSetupUI() {
+            const lvl = getCurrentLevelObj();
+            const completedSet = getCompletedLevelsForExercise(state.selectedExercise);
+
+            // Personal best badge for current exercise
+            const bestLvl = completedSet.size > 0 ? Math.max(...completedSet) : 0;
+            dom.bestLevelBadge.textContent = bestLvl > 0 ? `Best: Level ${bestLvl}` : 'Best: None yet';
+            dom.bestLevelBadge.className = bestLvl > 0
+                ? 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700';
+
+            // Completed tag on current level
+            if (completedSet.has(lvl.level)) {
+                dom.levelCompletedTag.classList.remove('hidden');
+            } else {
+                dom.levelCompletedTag.classList.add('hidden');
+            }
+
+            // Metrics summary cards
+            dom.infoReps.textContent = lvl.reps;
+            dom.infoInterval.textContent = `${lvl.interval}s`;
+            dom.infoTotal.textContent = lvl.total;
+            dom.prepDurationLabel.textContent = `${state.prepDuration}s`;
+
+            // Update compact active summary bar text
+            const repWord = lvl.reps === 1 ? 'rep' : 'reps';
+            dom.activeSummaryExercise.textContent = state.selectedExercise;
+            dom.activeSummaryLevel.textContent = `Level ${lvl.level}`;
+            dom.activeSummaryMeta.textContent = `${lvl.reps} ${repWord} / ${lvl.interval}s (${lvl.total} total)`;
+
+            // Stepper button boundaries
+            dom.levelMinusBtn.disabled = state.selectedLevel <= 1;
+            dom.levelPlusBtn.disabled = state.selectedLevel >= 31;
+            dom.levelMinusBtn.classList.toggle('opacity-40', state.selectedLevel <= 1);
+            dom.levelPlusBtn.classList.toggle('opacity-40', state.selectedLevel >= 31);
+
+            // Collapse full setup card into compact summary bar while workout is active
+            const isLocked = state.status === 'prep' || state.status === 'running' || state.status === 'paused';
+            dom.exerciseSelect.disabled = isLocked;
+            dom.levelSelect.disabled = isLocked;
+            dom.levelMinusBtn.disabled = isLocked || state.selectedLevel <= 1;
+            dom.levelPlusBtn.disabled = isLocked || state.selectedLevel >= 31;
+            dom.setupPanel.classList.toggle('hidden', isLocked);
+            dom.activeSetupSummaryBar.classList.toggle('hidden', !isLocked);
+
+            // Show delete button only when a custom exercise is active and timer is not locked
+            const canDeleteCurrent = !isLocked && isCustomExercise(state.selectedExercise);
+            dom.deleteCustomExerciseBtn.classList.toggle('hidden', !canDeleteCurrent);
+            if (!canDeleteCurrent) {
+                dom.deleteExerciseConfirmBox.classList.add('hidden');
+            }
+
+            // Sound icon state
+            dom.iconSoundOn.classList.toggle('hidden', state.isMuted);
+            dom.iconSoundOff.classList.toggle('hidden', !state.isMuted);
+
+            // Update idle timer card if not actively running
+            if (state.status === 'idle') {
+                resetTimerDisplayToSelectedLevel();
+            }
+        }
+
+        function renderFullTable() {
+            const completedSet = getCompletedLevelsForExercise(state.selectedExercise);
+            dom.fullTableBody.innerHTML = '';
+
+            // Level 0 reference row (baseline from original table)
+            const tr0 = document.createElement('tr');
+            tr0.className = 'bg-slate-950/40 text-slate-400';
+            tr0.innerHTML = `
+                <td class="py-2.5 px-3 font-bold">Level 0 <span class="text-[10px] font-normal text-slate-500">(Baseline)</span></td>
+                <td class="py-2.5 px-2 text-center font-mono">1</td>
+                <td class="py-2.5 px-2 text-center font-mono">—</td>
+                <td class="py-2.5 px-3 text-right font-mono">—</td>
+            `;
+            dom.fullTableBody.appendChild(tr0);
+
+            GTG_LEVELS.forEach(lvl => {
+                const isSelected = lvl.level === state.selectedLevel;
+                const isDone = completedSet.has(lvl.level);
+                const tr = document.createElement('tr');
+                tr.className = `cursor-pointer transition ${
+                    isSelected
+                        ? 'bg-emerald-500/25 text-white font-bold'
+                        : isDone
+                            ? 'bg-emerald-950/25 hover:bg-emerald-950/40 text-slate-100'
+                            : 'hover:bg-slate-800/60 text-slate-200'
+                }`;
+
+                tr.innerHTML = `
+                    <td class="py-2.5 px-3 flex items-center gap-2">
+                        <span>Level ${lvl.level}</span>
+                        ${isDone ? '<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-extrabold" title="Completed">✅ DONE</span>' : ''}
+                    </td>
+                    <td class="py-2.5 px-2 text-center font-mono">${lvl.reps}</td>
+                    <td class="py-2.5 px-2 text-center font-mono text-emerald-400">${lvl.interval}</td>
+                    <td class="py-2.5 px-3 text-right font-mono font-extrabold text-amber-300">${lvl.total}</td>
+                `;
+
+                tr.addEventListener('click', () => {
+                    if (state.status === 'prep' || state.status === 'running' || state.status === 'paused') {
+                        showToast('Reset the active timer before changing levels');
+                        return;
+                    }
+                    setLevelForCurrentExercise(lvl.level);
+                    dom.levelSelect.value = lvl.level;
+                    if (state.status === 'finished') resetWorkout();
+                    updateSetupUI();
+                    renderFullTable();
+                    switchTab('timer');
+                    showToast(`Selected Level ${lvl.level}`);
+                });
+
+                dom.fullTableBody.appendChild(tr);
+            });
+        }
+
+        /* ==================== HISTORY RENDERING & CSV EXPORT ==================== */
+        function renderHistory() {
+            dom.historyCountBadge.textContent = state.history.length;
+            dom.clearHistoryBtn.disabled = state.history.length === 0;
+            dom.exportCsvBtn.disabled = state.history.length === 0;
+
+            // 1. Personal Records per Exercise
+            const recordsMap = {};
+            state.history.forEach(item => {
+                if (!item.completed) return;
+                if (!recordsMap[item.exercise] || item.level > recordsMap[item.exercise].level) {
+                    recordsMap[item.exercise] = item;
+                }
+            });
+
+            const recordEntries = Object.values(recordsMap).sort((a, b) => b.level - a.level);
+            if (recordEntries.length === 0) {
+                dom.recordsContainer.innerHTML = `
+                    <div class="text-xs text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 text-center">
+                        No records yet. Complete a 5-minute session to unlock your first record!
+                    </div>
+                `;
+            } else {
+                dom.recordsContainer.innerHTML = recordEntries.map(rec => `
+                    <div class="flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2.5">
+                        <div>
+                            <div class="text-sm font-extrabold text-white">${escapeHtml(rec.exercise)}</div>
+                            <div class="text-[11px] text-slate-400">${rec.totalReps} total reps (${rec.reps} reps / ${rec.interval}s)</div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black text-xs">
+                            Level ${rec.level}
+                        </span>
+                    </div>
+                `).join('');
+            }
+
+            // 2. Chronological Workout Log (capped at 20 recent unless expanded)
+            if (state.history.length === 0) {
+                dom.historySubtitle.textContent = 'No workouts logged yet';
+                dom.toggleHistoryLimitBtn.classList.add('hidden');
+                dom.historyListContainer.innerHTML = `
+                    <div class="text-xs text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 text-center">
+                        Your completed workouts will appear here automatically.
+                    </div>
+                `;
+                return;
+            }
+
+            const totalCount = state.history.length;
+            const hasMoreThanLimit = totalCount > RECENT_HISTORY_LIMIT;
+            const visibleEntries = state.showAllHistory
+                ? state.history
+                : state.history.slice(0, RECENT_HISTORY_LIMIT);
+
+            dom.historySubtitle.textContent = hasMoreThanLimit
+                ? `Showing ${visibleEntries.length} of ${totalCount} workouts`
+                : `Showing all ${totalCount} workout${totalCount === 1 ? '' : 's'}`;
+
+            if (hasMoreThanLimit) {
+                dom.toggleHistoryLimitBtn.classList.remove('hidden');
+                dom.toggleHistoryLimitBtn.textContent = state.showAllHistory
+                    ? `Show recent ${RECENT_HISTORY_LIMIT}`
+                    : `Show all (${totalCount})`;
+            } else {
+                dom.toggleHistoryLimitBtn.classList.add('hidden');
+            }
+
+            dom.historyListContainer.innerHTML = visibleEntries.map(item => {
+                const dateObj = new Date(item.timestamp);
+                const dateStr = dateObj.toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+
+                return `
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm font-extrabold text-white truncate">${escapeHtml(item.exercise)}</span>
+                                <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-amber-300 shrink-0">Level ${item.level}</span>
+                            </div>
+                            <div class="text-xs text-slate-300 mt-0.5">
+                                <span class="font-bold text-emerald-400">${item.totalReps} reps</span> • ${item.reps} reps every ${item.interval}s
+                            </div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">${dateStr}</div>
+                        </div>
+                        <button type="button" data-delete-id="${item.id}" aria-label="Delete entry"
+                            class="delete-history-btn p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-900 transition shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            document.querySelectorAll('.delete-history-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-delete-id');
+                    state.history = state.history.filter(h => String(h.id) !== String(id));
+                    saveHistory();
+                    renderHistory();
+                    renderLevelDropdown();
+                    updateSetupUI();
+                    renderFullTable();
+                    showToast('Entry deleted');
+                });
+            });
+        }
+
+        function exportHistoryToCSV() {
+            if (state.history.length === 0) {
+                showToast('No workout history to export');
+                return;
+            }
+
+            const headers = [
+                'Date',
+                'Time',
+                'Exercise',
+                'Level',
+                'Reps Per Set',
+                'Interval (s)',
+                'Total Reps',
+                'Completed Sets',
+                'Total Sets',
+                'Status'
+            ];
+
+            const escapeCsvCell = (val) => {
+                const str = String(val ?? '');
+                if (str.includes('"') || str.includes(',') || str.includes('\n')) {
+                    return `"${str.replace(/"/g, '""')}"`;
+                }
+                return str;
+            };
+
+            const rows = state.history.map(item => {
+                const dt = new Date(item.timestamp);
+                const datePart = dt.toISOString().split('T')[0];
+                const timePart = dt.toTimeString().slice(0, 5);
+                const totalSets = Math.round(WORKOUT_DURATION_SEC / item.interval);
+                return [
+                    datePart,
+                    timePart,
+                    item.exercise,
+                    item.level,
+                    item.reps,
+                    item.interval,
+                    item.totalReps,
+                    totalSets,
+                    totalSets,
+                    item.completed ? 'Completed' : 'Partial'
+                ].map(escapeCsvCell).join(',');
+            });
+
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+
+            const todayStr = new Date().toISOString().split('T')[0];
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `grace-the-groove-history-${todayStr}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast(`Exported ${state.history.length} workout${state.history.length === 1 ? '' : 's'} to CSV`);
+        }
+
+        /* ==================== TIMER LOGIC & STREAMLINED COLOR SYSTEM ==================== */
+        function applyCardTheme(theme) {
+            const baseClasses = 'state-transition border-2 rounded-3xl p-3.5 sm:p-4 flex flex-col items-center justify-between text-center shadow-xl relative overflow-hidden';
+
+            const themes = {
+                idle: 'bg-slate-900 border-slate-800',
+                prep: 'bg-amber-950/90 border-amber-500/80 shadow-amber-500/10',
+                active: 'bg-emerald-950/90 border-emerald-400 shadow-emerald-500/20',
+                finalSet: 'bg-emerald-950/95 border-amber-400 animate-final-set',
+                warning: 'bg-rose-950/90 border-rose-500 shadow-rose-500/20',
+                paused: 'bg-slate-900 border-amber-500/60',
+                finished: 'bg-emerald-900/90 border-amber-400 shadow-emerald-500/25'
+            };
+
+            dom.timerCard.className = `${baseClasses} ${themes[theme] || themes.idle}`;
+        }
+
+        function resetTimerDisplayToSelectedLevel() {
+            const lvl = getCurrentLevelObj();
+            const totalSets = Math.round(WORKOUT_DURATION_SEC / lvl.interval);
+            const repWord = lvl.reps === 1 ? 'rep' : 'reps';
+
+            applyCardTheme('idle');
+            dom.phaseBadge.textContent = 'READY TO START';
+            dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700';
+
+            dom.totalRemainingDisplay.textContent = '05:00';
+            dom.actionHeadline.textContent = `${state.selectedExercise} • Level ${lvl.level}`;
+            dom.actionSubline.textContent = `Perform ${lvl.reps} ${repWord} every ${lvl.interval}s`;
+
+            dom.intervalCountdownDisplay.textContent = lvl.interval.toFixed(1);
+            dom.intervalProgressBar.style.width = '100%';
+            dom.intervalProgressBar.className = 'h-full bg-emerald-400 rounded-full transition-all duration-75';
+
+            dom.setCounterBox.className = 'bg-black/25 backdrop-blur-sm rounded-2xl py-2 px-3 border border-white/10 transition-colors';
+            dom.setCounterLabel.textContent = 'Set';
+            dom.setCounterLabel.className = 'text-[10px] font-bold uppercase tracking-wider text-slate-300';
+            dom.currentSetDisplay.textContent = '0';
+            dom.totalSetsDisplay.textContent = totalSets;
+            dom.completedRepsDisplay.textContent = '0';
+            dom.targetRepsDisplay.textContent = lvl.total;
+
+            dom.overallPercentDisplay.textContent = '0%';
+            dom.overallProgressBar.style.width = '0%';
+
+            dom.workoutCompleteBanner.classList.add('hidden');
+            updateStartPauseButton('start');
+        }
+
+        function updateStartPauseButton(mode) {
+            if (mode === 'pause') {
+                dom.startPauseLabel.textContent = 'PAUSE';
+                dom.playIcon.classList.add('hidden');
+                dom.pauseIcon.classList.remove('hidden');
+                dom.startPauseBtn.className = 'col-span-2 h-14 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wide uppercase shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition';
+            } else if (mode === 'resume') {
+                dom.startPauseLabel.textContent = 'RESUME';
+                dom.playIcon.classList.remove('hidden');
+                dom.pauseIcon.classList.add('hidden');
+                dom.startPauseBtn.className = 'col-span-2 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wide uppercase shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition';
+            } else {
+                dom.startPauseLabel.textContent = 'START';
+                dom.playIcon.classList.remove('hidden');
+                dom.pauseIcon.classList.add('hidden');
+                dom.startPauseBtn.className = 'col-span-2 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wide uppercase shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition';
+            }
+        }
+
+        function startOrToggleWorkout() {
+            ensureAudioContext();
+
+            if (state.status === 'idle' || state.status === 'finished') {
+                dom.workoutCompleteBanner.classList.add('hidden');
+                state.status = 'prep';
+                state.elapsedBeforePauseMs = 0;
+                state.phaseStartTimestamp = performance.now();
+                state.lastSetIndex = -1;
+                state.lastBeepSecond = null;
+
+                updateSetupUI();
+                updateStartPauseButton('pause');
+                requestWakeLock(false);
+                startTimerLoop();
+            } else if (state.status === 'running' || state.status === 'prep') {
+                state.elapsedBeforePauseMs += (performance.now() - state.phaseStartTimestamp);
+                state.pausedFromPhase = state.status;
+                state.status = 'paused';
+                stopTimerLoop();
+
+                applyCardTheme('paused');
+                dom.phaseBadge.textContent = 'PAUSED';
+                dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                dom.actionHeadline.textContent = 'Workout Paused';
+                dom.actionSubline.textContent = 'Press Resume when ready to continue';
+                updateStartPauseButton('resume');
+            } else if (state.status === 'paused') {
+                state.status = state.pausedFromPhase || 'running';
+                state.phaseStartTimestamp = performance.now();
+                updateStartPauseButton('pause');
+                requestWakeLock(false);
+                startTimerLoop();
+            }
+        }
+
+        function resetWorkout() {
+            stopTimerLoop();
+            state.status = 'idle';
+            state.elapsedBeforePauseMs = 0;
+            state.lastSetIndex = -1;
+            state.lastBeepSecond = null;
+
+            if (!state.wakeLockDesired) {
+                releaseWakeLock(false);
+            }
+
+            updateSetupUI();
+            resetTimerDisplayToSelectedLevel();
+        }
+
+        function startTimerLoop() {
+            stopTimerLoop();
+            tickTimer();
+            state.timerIntervalId = setInterval(tickTimer, 50);
+        }
+
+        function stopTimerLoop() {
+            if (state.timerIntervalId) {
+                clearInterval(state.timerIntervalId);
+                state.timerIntervalId = null;
+            }
+        }
+
+        function tickTimer() {
+            const now = performance.now();
+            const totalPhaseElapsedMs = state.elapsedBeforePauseMs + (now - state.phaseStartTimestamp);
+            const lvl = getCurrentLevelObj();
+            const intervalMs = lvl.interval * 1000;
+            const totalWorkoutMs = WORKOUT_DURATION_SEC * 1000;
+            const totalSets = Math.round(WORKOUT_DURATION_SEC / lvl.interval);
+            const repWord = lvl.reps === 1 ? 'rep' : 'reps';
+
+            // 1. PREPARATION PHASE ("GET READY")
+            if (state.status === 'prep') {
+                const prepTotalMs = state.prepDuration * 1000;
+                const remainingPrepMs = Math.max(0, prepTotalMs - totalPhaseElapsedMs);
+                const secLeft = remainingPrepMs / 1000;
+                const ceilSec = Math.ceil(secLeft);
+
+                if (ceilSec <= 3 && ceilSec >= 1 && state.lastBeepSecond !== ceilSec) {
+                    state.lastBeepSecond = ceilSec;
+                    playCountdownBeep();
+                }
+
+                if (remainingPrepMs <= 0) {
+                    state.status = 'running';
+                    state.elapsedBeforePauseMs = 0;
+                    state.phaseStartTimestamp = now;
+                    state.lastSetIndex = -1;
+                    state.lastBeepSecond = null;
+                    tickTimer();
+                    return;
+                }
+
+                applyCardTheme('prep');
+                dom.phaseBadge.textContent = 'GET READY';
+                dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                dom.actionHeadline.textContent = 'Get Ready for Set 1!';
+                dom.actionSubline.textContent = `First set: ${lvl.reps} ${repWord} (${state.selectedExercise})`;
+                dom.intervalCountdownDisplay.textContent = secLeft.toFixed(1);
+                dom.intervalProgressBar.style.width = `${(remainingPrepMs / prepTotalMs) * 100}%`;
+                dom.intervalProgressBar.className = 'h-full bg-amber-400 rounded-full';
+                return;
+            }
+
+            // 2. ACTIVE 5-MINUTE WORKOUT PHASE
+            if (state.status === 'running') {
+                if (totalPhaseElapsedMs >= totalWorkoutMs) {
+                    finishWorkout();
+                    return;
+                }
+
+                const remainingTotalMs = totalWorkoutMs - totalPhaseElapsedMs;
+                const currentSetIndex = Math.min(totalSets - 1, Math.floor(totalPhaseElapsedMs / intervalMs));
+                const currentSetNumber = currentSetIndex + 1;
+                const elapsedInIntervalMs = totalPhaseElapsedMs - (currentSetIndex * intervalMs);
+                const remainingInIntervalMs = Math.max(0, intervalMs - elapsedInIntervalMs);
+                const remainingInIntervalSec = remainingInIntervalMs / 1000;
+                const ceilIntervalSec = Math.ceil(remainingInIntervalSec);
+                const isLastSet = currentSetNumber === totalSets;
+
+                // Trigger GO audio cue + crisp visual flash at the start of every new set
+                if (currentSetIndex !== state.lastSetIndex) {
+                    state.lastSetIndex = currentSetIndex;
+                    state.lastBeepSecond = null;
+                    if (isLastSet) {
+                        playFinalSetSignal();
+                    } else {
+                        playGoSignal();
+                    }
+                    triggerSetStartFlash();
+                }
+
+                // Beep at 3, 2, 1 seconds remaining in the interval
+                if (ceilIntervalSec <= 3 && ceilIntervalSec >= 1 && state.lastBeepSecond !== ceilIntervalSec) {
+                    state.lastBeepSecond = ceilIntervalSec;
+                    playCountdownBeep();
+                }
+
+                // Highlight the Set counter box in gold/amber during the entire final set
+                if (isLastSet) {
+                    dom.setCounterBox.className = 'bg-amber-500/25 backdrop-blur-sm rounded-2xl py-2 px-3 border border-amber-400/70 transition-colors';
+                    dom.setCounterLabel.textContent = '★ FINAL SET ★';
+                    dom.setCounterLabel.className = 'text-[10px] font-black uppercase tracking-wider text-amber-300';
+                } else {
+                    dom.setCounterBox.className = 'bg-black/25 backdrop-blur-sm rounded-2xl py-2 px-3 border border-white/10 transition-colors';
+                    dom.setCounterLabel.textContent = 'Set';
+                    dom.setCounterLabel.className = 'text-[10px] font-bold uppercase tracking-wider text-slate-300';
+                }
+
+                // Streamlined active color coding:
+                // - Red (Warning): Final 3 seconds (ceilIntervalSec <= 3, i.e., 3, 2, 1)
+                // - Final Set Gold/Emerald: Entire final interval before the last 3 seconds
+                // - Green (Active Interval): All regular sets before the final 3 seconds
+                if (ceilIntervalSec <= 3) {
+                    applyCardTheme('warning');
+                    dom.phaseBadge.textContent = isLastSet ? `FINAL SET • ${ceilIntervalSec}s LEFT` : `NEXT SET IN ${ceilIntervalSec}...`;
+                    dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/50';
+                    dom.actionHeadline.textContent = isLastSet ? 'LAST SET — FINISH STRONG!' : `Get Ready for Set ${currentSetNumber + 1}`;
+                    dom.actionSubline.textContent = isLastSet ? 'Final seconds of the workout!' : `Up next: ${lvl.reps} ${repWord}`;
+                    dom.intervalProgressBar.className = 'h-full bg-rose-400 rounded-full';
+                } else if (isLastSet) {
+                    applyCardTheme('finalSet');
+                    dom.phaseBadge.textContent = `FINAL SET • ${currentSetNumber} OF ${totalSets}`;
+                    dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black shadow-sm shadow-amber-400/40';
+                    dom.actionHeadline.textContent = `LAST SET — DO ${lvl.reps} ${repWord.toUpperCase()}!`;
+                    dom.actionSubline.textContent = `Final round of ${state.selectedExercise} — finish strong!`;
+                    dom.intervalProgressBar.className = 'h-full bg-amber-400 rounded-full';
+                } else {
+                    applyCardTheme('active');
+                    dom.phaseBadge.textContent = `SET ${currentSetNumber} • ACTIVE INTERVAL`;
+                    dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 font-black';
+                    dom.actionHeadline.textContent = `DO ${lvl.reps} ${repWord.toUpperCase()} — REST REMAINDER`;
+                    dom.actionSubline.textContent = `${state.selectedExercise} • Set ${currentSetNumber} of ${totalSets}`;
+                    dom.intervalProgressBar.className = 'h-full bg-emerald-400 rounded-full';
+                }
+
+                // Update live numbers
+                dom.intervalCountdownDisplay.textContent = remainingInIntervalSec.toFixed(1);
+                dom.intervalProgressBar.style.width = `${(remainingInIntervalMs / intervalMs) * 100}%`;
+                dom.totalRemainingDisplay.textContent = formatMMSS(Math.ceil(remainingTotalMs / 1000));
+
+                const cumulativeTargetReps = Math.min(lvl.total, currentSetNumber * lvl.reps);
+                dom.currentSetDisplay.textContent = currentSetNumber;
+                dom.totalSetsDisplay.textContent = totalSets;
+                dom.completedRepsDisplay.textContent = cumulativeTargetReps;
+                dom.targetRepsDisplay.textContent = lvl.total;
+
+                const pct = Math.min(100, Math.floor((totalPhaseElapsedMs / totalWorkoutMs) * 100));
+                dom.overallPercentDisplay.textContent = `${pct}%`;
+                dom.overallProgressBar.style.width = `${pct}%`;
+            }
+        }
+
+        function finishWorkout() {
+            stopTimerLoop();
+            state.status = 'finished';
+            if (!state.wakeLockDesired) {
+                releaseWakeLock(false);
+            }
+            playVictoryFanfare();
+
+            const lvl = getCurrentLevelObj();
+            const totalSets = Math.round(WORKOUT_DURATION_SEC / lvl.interval);
+
+            // Save completed workout to history
+            const entry = {
+                id: Date.now(),
+                timestamp: new Date().toISOString(),
+                exercise: state.selectedExercise,
+                level: lvl.level,
+                reps: lvl.reps,
+                interval: lvl.interval,
+                totalReps: lvl.total,
+                completed: true
+            };
+            state.history.unshift(entry);
+            saveHistory();
+
+            // Celebration state
+            applyCardTheme('finished');
+            dom.phaseBadge.textContent = 'COMPLETED!';
+            dom.phaseBadge.className = 'px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black';
+            dom.totalRemainingDisplay.textContent = '00:00';
+            dom.actionHeadline.textContent = 'AWESOME! 5 MINUTES COMPLETE';
+            dom.actionSubline.textContent = `${lvl.total} reps of ${state.selectedExercise} (Level ${lvl.level})`;
+            dom.intervalCountdownDisplay.textContent = '0.0';
+            dom.intervalProgressBar.style.width = '0%';
+
+            dom.setCounterBox.className = 'bg-black/25 backdrop-blur-sm rounded-2xl py-2 px-3 border border-white/10 transition-colors';
+            dom.setCounterLabel.textContent = 'Set';
+            dom.setCounterLabel.className = 'text-[10px] font-bold uppercase tracking-wider text-slate-300';
+            dom.currentSetDisplay.textContent = totalSets;
+            dom.completedRepsDisplay.textContent = lvl.total;
+            dom.overallPercentDisplay.textContent = '100%';
+            dom.overallProgressBar.style.width = '100%';
+
+            updateStartPauseButton('start');
+            dom.startPauseLabel.textContent = 'START AGAIN';
+
+            // Show post-workout banner
+            dom.completeSummaryText.textContent = `You logged ${lvl.total} reps of ${state.selectedExercise} on Level ${lvl.level}.`;
+            dom.nextLevelQuickBtn.classList.toggle('hidden', lvl.level >= 31);
+            if (lvl.level < 31) {
+                dom.nextLevelQuickBtn.textContent = `Prepare Level ${lvl.level + 1} →`;
+            }
+            dom.workoutCompleteBanner.classList.remove('hidden');
+
+            // Refresh badges, history, and table
+            renderLevelDropdown();
+            updateSetupUI();
+            renderHistory();
+            renderFullTable();
+        }
+
+        /* ==================== HELPERS & EVENT LISTENERS ==================== */
+        function formatMMSS(totalSec) {
+            const s = Math.max(0, totalSec);
+            const mins = Math.floor(s / 60);
+            const secs = s % 60;
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            dom.toastMessage.textContent = msg;
+            dom.toastMessage.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                dom.toastMessage.classList.add('opacity-0');
+            }, 2400);
+        }
+
+        function switchTab(tabName) {
+            dom.tabBtns.forEach(btn => {
+                const isTarget = btn.getAttribute('data-tab') === tabName;
+                btn.className = isTarget
+                    ? 'tab-btn py-1.5 px-3 rounded-lg text-xs font-bold transition bg-slate-800 text-white shadow flex items-center justify-center gap-1.5'
+                    : 'tab-btn py-1.5 px-3 rounded-lg text-xs font-bold transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1.5';
+            });
+
+            dom.tabTimer.classList.toggle('hidden', tabName !== 'timer');
+            dom.tabHistory.classList.toggle('hidden', tabName !== 'history');
+            dom.tabTable.classList.toggle('hidden', tabName !== 'table');
+        }
+
+        function bindEvents() {
+            // Tab switching
+            dom.tabBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    switchTab(btn.getAttribute('data-tab'));
+                });
+            });
+
+            // Exercise dropdown
+            dom.exerciseSelect.addEventListener('change', (e) => {
+                const val = e.target.value;
+                dom.deleteExerciseConfirmBox.classList.add('hidden');
+                if (val === '__ADD_CUSTOM__') {
+                    dom.customExerciseRow.classList.remove('hidden');
+                    renderCustomExerciseChips();
+                    dom.customExerciseInput.focus();
+                    dom.exerciseSelect.value = state.selectedExercise;
+                } else {
+                    dom.customExerciseRow.classList.add('hidden');
+                    state.selectedExercise = val;
+                    state.selectedLevel = getRememberedLevelForExercise(val);
+                    localStorage.setItem(STORAGE_KEYS.SELECTED_EX, val);
+                    localStorage.setItem(STORAGE_KEYS.SELECTED_LVL, state.selectedLevel);
+                    renderLevelDropdown();
+                    updateSetupUI();
+                    renderFullTable();
+                }
+            });
+
+            // Delete currently selected custom exercise (with inline confirmation)
+            dom.deleteCustomExerciseBtn.addEventListener('click', () => {
+                if (!isCustomExercise(state.selectedExercise)) return;
+                dom.deleteExerciseConfirmText.textContent = `Delete "${state.selectedExercise}"?`;
+                dom.deleteExerciseConfirmBox.classList.remove('hidden');
+            });
+
+            dom.cancelDeleteExerciseBtn.addEventListener('click', () => {
+                dom.deleteExerciseConfirmBox.classList.add('hidden');
+            });
+
+            dom.confirmDeleteExerciseBtn.addEventListener('click', () => {
+                deleteCustomExercise(state.selectedExercise);
+            });
+
+            // Save custom exercise
+            dom.saveCustomExerciseBtn.addEventListener('click', () => {
+                const raw = dom.customExerciseInput.value.trim();
+                if (!raw) {
+                    showToast('Please enter an exercise name');
+                    return;
+                }
+                const exists = [...PRESET_EXERCISES, ...state.customExercises].some(
+                    ex => ex.toLowerCase() === raw.toLowerCase()
+                );
+                if (!exists) {
+                    state.customExercises.push(raw);
+                    localStorage.setItem(STORAGE_KEYS.EXERCISES, JSON.stringify(state.customExercises));
+                }
+                state.selectedExercise = raw;
+                state.selectedLevel = getRememberedLevelForExercise(raw);
+                localStorage.setItem(STORAGE_KEYS.SELECTED_EX, raw);
+                localStorage.setItem(STORAGE_KEYS.SELECTED_LVL, state.selectedLevel);
+                dom.customExerciseInput.value = '';
+                dom.customExerciseRow.classList.add('hidden');
+
+                renderExerciseOptions();
+                renderLevelDropdown();
+                updateSetupUI();
+                renderFullTable();
+                showToast(`Exercise "${raw}" added`);
+            });
+
+            dom.customExerciseInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    dom.saveCustomExerciseBtn.click();
+                }
+            });
+
+            // Level dropdown
+            dom.levelSelect.addEventListener('change', (e) => {
+                setLevelForCurrentExercise(parseInt(e.target.value, 10));
+                if (state.status === 'finished') resetWorkout();
+                updateSetupUI();
+                renderFullTable();
+            });
+
+            // Level - / + stepper buttons
+            dom.levelMinusBtn.addEventListener('click', () => {
+                if (state.selectedLevel > 1) {
+                    setLevelForCurrentExercise(state.selectedLevel - 1);
+                    dom.levelSelect.value = state.selectedLevel;
+                    if (state.status === 'finished') resetWorkout();
+                    updateSetupUI();
+                    renderFullTable();
+                }
+            });
+
+            dom.levelPlusBtn.addEventListener('click', () => {
+                if (state.selectedLevel < 31) {
+                    setLevelForCurrentExercise(state.selectedLevel + 1);
+                    dom.levelSelect.value = state.selectedLevel;
+                    if (state.status === 'finished') resetWorkout();
+                    updateSetupUI();
+                    renderFullTable();
+                }
+            });
+
+            // Prep time toggle (5s / 10s)
+            dom.prepToggleBtn.addEventListener('click', () => {
+                if (state.status === 'prep' || state.status === 'running') {
+                    showToast('Cannot change prep time while running');
+                    return;
+                }
+                state.prepDuration = state.prepDuration === 5 ? 10 : 5;
+                localStorage.setItem(STORAGE_KEYS.PREP_SEC, state.prepDuration);
+                updateSetupUI();
+                showToast(`Get Ready countdown set to ${state.prepDuration}s`);
+            });
+
+            // Start / Pause button
+            dom.startPauseBtn.addEventListener('click', startOrToggleWorkout);
+
+            // Reset button (requires double-tap while active so you don't accidentally wipe a session)
+            dom.resetBtn.addEventListener('click', () => {
+                if (state.status === 'idle' || state.status === 'finished') {
+                    resetWorkout();
+                    return;
+                }
+
+                if (!dom.resetConfirmHint.classList.contains('hidden')) {
+                    clearTimeout(state.resetConfirmTimeout);
+                    dom.resetConfirmHint.classList.add('hidden');
+                    resetWorkout();
+                    showToast('Timer reset');
+                } else {
+                    dom.resetConfirmHint.classList.remove('hidden');
+                    clearTimeout(state.resetConfirmTimeout);
+                    state.resetConfirmTimeout = setTimeout(() => {
+                        dom.resetConfirmHint.classList.add('hidden');
+                    }, 2500);
+                }
+            });
+
+            // Quick Next Level button after completion
+            dom.nextLevelQuickBtn.addEventListener('click', () => {
+                if (state.selectedLevel < 31) {
+                    setLevelForCurrentExercise(state.selectedLevel + 1);
+                    resetWorkout();
+                    renderLevelDropdown();
+                    updateSetupUI();
+                    renderFullTable();
+                    showToast(`Ready for Level ${state.selectedLevel}`);
+                }
+            });
+
+            // Wake Lock manual toggle
+            dom.wakeLockToggleBtn.addEventListener('click', () => {
+                state.wakeLockDesired = !state.wakeLockDesired;
+                try {
+                    localStorage.setItem(STORAGE_KEYS.WAKE_PREF, state.wakeLockDesired);
+                } catch (e) {}
+
+                if (state.wakeLockDesired) {
+                    requestWakeLock(true);
+                } else if (state.status !== 'prep' && state.status !== 'running') {
+                    releaseWakeLock(true);
+                } else {
+                    showToast('Screen Awake will turn off after this workout');
+                }
+            });
+
+            // Mute toggle
+            dom.muteToggleBtn.addEventListener('click', () => {
+                state.isMuted = !state.isMuted;
+                localStorage.setItem(STORAGE_KEYS.MUTED, state.isMuted);
+                updateSetupUI();
+                if (!state.isMuted) {
+                    ensureAudioContext();
+                    playTone(783.99, 0.1, 'sine', 0.25);
+                    showToast('Sound enabled');
+                } else {
+                    showToast('Sound muted');
+                }
+            });
+
+            // Toggle between recent 20 and all workouts in History tab
+            dom.toggleHistoryLimitBtn.addEventListener('click', () => {
+                state.showAllHistory = !state.showAllHistory;
+                renderHistory();
+            });
+
+            // Export History as CSV
+            dom.exportCsvBtn.addEventListener('click', exportHistoryToCSV);
+
+            // Clear history inline confirmation
+            dom.clearHistoryBtn.addEventListener('click', () => {
+                dom.clearHistoryConfirmBox.classList.remove('hidden');
+            });
+
+            dom.cancelClearHistoryBtn.addEventListener('click', () => {
+                dom.clearHistoryConfirmBox.classList.add('hidden');
+            });
+
+            dom.confirmClearHistoryBtn.addEventListener('click', () => {
+                state.history = [];
+                state.showAllHistory = false;
+                saveHistory();
+                dom.clearHistoryConfirmBox.classList.add('hidden');
+                renderHistory();
+                renderLevelDropdown();
+                updateSetupUI();
+                renderFullTable();
+                showToast('Workout history cleared');
+            });
+        }
+
+        /* ==================== INITIALIZE APP ==================== */
+        function init() {
+            loadSavedData();
+            renderExerciseOptions();
+            renderLevelDropdown();
+            updateSetupUI();
+            renderHistory();
+            renderFullTable();
+            bindEvents();
+
+            if (state.wakeLockDesired) {
+                requestWakeLock(false);
+            } else {
+                updateWakeLockUI(false);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
