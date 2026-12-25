@@ -87,7 +87,7 @@
     <!-- Top Navigation / Header -->
     <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-3.5 py-2">
         <div class="max-w-md mx-auto flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+            <div id="brandLogoTrigger" title="Tap 5 times for Dev/Test controls" class="flex items-center gap-2 cursor-pointer">
                 <div class="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-black text-base">
                     G
                 </div>
@@ -137,6 +137,27 @@
                 Table (0–31)
             </button>
         </nav>
+
+        <!-- Hidden Dev / Test Bar (unlocked by tapping the 'G' logo 5 times) -->
+        <div id="devTestBar" class="hidden max-w-md mx-auto mt-2 bg-amber-950/80 border border-amber-500/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-black uppercase tracking-wider text-amber-300">DEV</span>
+                <button id="devSpeedToggleBtn" type="button"
+                    class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/40 text-[11px] font-mono font-extrabold text-amber-200 active:scale-95 transition">
+                    Speed: 1x
+                </button>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <button id="devFastForwardBtn" type="button"
+                    class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold active:scale-95 transition">
+                    Fast-Forward to Final 10s ⏩
+                </button>
+                <button id="devCloseBtn" type="button" aria-label="Close Dev Bar"
+                    class="w-6 h-6 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-slate-300 text-xs font-bold flex items-center justify-center">
+                    ×
+                </button>
+            </div>
+        </div>
     </header>
 
     <!-- Main Content -->
@@ -491,13 +512,14 @@
         ];
 
         const PRESET_EXERCISES = [
-            'Pull-ups',
-            'Clean & Jerk (Grace)',
-            'Kettlebell Swings',
-            'Burpees',
             'Push-ups',
-            'Muscle-ups',
-            'Thrusters'
+            'Squat',
+            'Burpees',
+            'Pull-ups',
+            'Kettlebell Swings',
+            'Dips',
+            'Clean & Jerk',
+            'Muscle-ups'
         ];
 
         const WORKOUT_DURATION_SEC = 300; // 5 minutes
@@ -518,7 +540,7 @@
         // App state
         const state = {
             selectedLevel: 1,
-            selectedExercise: 'Pull-ups',
+            selectedExercise: 'Push-ups',
             exerciseLevels: {}, // Per-exercise remembered level map { [exerciseName]: level }
             customExercises: [],
             history: [],
@@ -538,12 +560,22 @@
             timerIntervalId: null,
             lastSetIndex: -1,
             lastBeepSecond: null,
-            resetConfirmTimeout: null
+            resetConfirmTimeout: null,
+
+            // Hidden Dev/Test state
+            speedMultiplier: 1,
+            logoTapCount: 0,
+            logoTapResetTimer: null
         };
 
         // Cached DOM references
         const dom = {
             // Header & tabs
+            brandLogoTrigger: document.getElementById('brandLogoTrigger'),
+            devTestBar: document.getElementById('devTestBar'),
+            devSpeedToggleBtn: document.getElementById('devSpeedToggleBtn'),
+            devFastForwardBtn: document.getElementById('devFastForwardBtn'),
+            devCloseBtn: document.getElementById('devCloseBtn'),
             wakeLockToggleBtn: document.getElementById('wakeLockToggleBtn'),
             wakeLockDot: document.getElementById('wakeLockDot'),
             wakeLockLabel: document.getElementById('wakeLockLabel'),
@@ -879,6 +911,23 @@
                     state.exerciseLevels = savedExLevels;
                 }
 
+                // Ensure any exercise with existing history has its level seeded if not yet recorded
+                const allKnownExercises = new Set([
+                    ...PRESET_EXERCISES,
+                    ...state.customExercises,
+                    ...state.history.map(h => h.exercise).filter(Boolean)
+                ]);
+                let seededAny = false;
+                allKnownExercises.forEach(exName => {
+                    if (!state.exerciseLevels[exName]) {
+                        const completed = getCompletedLevelsForExercise(exName);
+                        if (completed.size > 0) {
+                            state.exerciseLevels[exName] = Math.max(...completed);
+                            seededAny = true;
+                        }
+                    }
+                });
+
                 const savedEx = localStorage.getItem(STORAGE_KEYS.SELECTED_EX);
                 if (savedEx) state.selectedExercise = savedEx;
 
@@ -888,6 +937,10 @@
                     state.selectedLevel = savedLvl;
                 }
                 state.exerciseLevels[state.selectedExercise] = state.selectedLevel;
+
+                if (seededAny) {
+                    localStorage.setItem(STORAGE_KEYS.EXERCISE_LEVELS, JSON.stringify(state.exerciseLevels));
+                }
 
                 const savedPrep = parseInt(localStorage.getItem(STORAGE_KEYS.PREP_SEC), 10);
                 if (savedPrep === 5 || savedPrep === 10) state.prepDuration = savedPrep;
@@ -917,7 +970,7 @@
             const completedSet = getCompletedLevelsForExercise(exerciseName);
             if (completedSet.size > 0) {
                 const highestDone = Math.max(...completedSet);
-                return Math.min(31, highestDone + 1);
+                return highestDone;
             }
             return 1;
         }
@@ -957,7 +1010,17 @@
             allExercises.forEach(ex => {
                 const opt = document.createElement('option');
                 opt.value = ex;
-                opt.textContent = isCustomExercise(ex) ? `${ex} (Custom)` : ex;
+                const completedSet = getCompletedLevelsForExercise(ex);
+                const savedLvl = parseInt(state.exerciseLevels[ex], 10);
+                const parts = [];
+                if (isCustomExercise(ex)) parts.push('Custom');
+                if (savedLvl >= 1 && savedLvl <= 31 && (savedLvl > 1 || completedSet.size > 0)) {
+                    parts.push(`Lvl ${savedLvl}`);
+                }
+                if (completedSet.size > 0) {
+                    parts.push(`✅ Best: Lvl ${Math.max(...completedSet)}`);
+                }
+                opt.textContent = parts.length > 0 ? `${ex} (${parts.join(' • ')})` : ex;
                 dom.exerciseSelect.appendChild(opt);
             });
 
@@ -1149,6 +1212,7 @@
                     setLevelForCurrentExercise(lvl.level);
                     dom.levelSelect.value = lvl.level;
                     if (state.status === 'finished') resetWorkout();
+                    renderExerciseOptions();
                     updateSetupUI();
                     renderFullTable();
                     switchTab('timer');
@@ -1264,6 +1328,7 @@
                     state.history = state.history.filter(h => String(h.id) !== String(id));
                     saveHistory();
                     renderHistory();
+                    renderExerciseOptions();
                     renderLevelDropdown();
                     updateSetupUI();
                     renderFullTable();
@@ -1418,7 +1483,7 @@
                 requestWakeLock(false);
                 startTimerLoop();
             } else if (state.status === 'running' || state.status === 'prep') {
-                state.elapsedBeforePauseMs += (performance.now() - state.phaseStartTimestamp);
+                state.elapsedBeforePauseMs += (performance.now() - state.phaseStartTimestamp) * state.speedMultiplier;
                 state.pausedFromPhase = state.status;
                 state.status = 'paused';
                 stopTimerLoop();
@@ -1468,7 +1533,7 @@
 
         function tickTimer() {
             const now = performance.now();
-            const totalPhaseElapsedMs = state.elapsedBeforePauseMs + (now - state.phaseStartTimestamp);
+            const totalPhaseElapsedMs = state.elapsedBeforePauseMs + ((now - state.phaseStartTimestamp) * state.speedMultiplier);
             const lvl = getCurrentLevelObj();
             const intervalMs = lvl.interval * 1000;
             const totalWorkoutMs = WORKOUT_DURATION_SEC * 1000;
@@ -1622,6 +1687,9 @@
             state.history.unshift(entry);
             saveHistory();
 
+            // Persist the level completed for this exercise
+            setLevelForCurrentExercise(lvl.level);
+
             // Celebration state
             applyCardTheme('finished');
             dom.phaseBadge.textContent = 'COMPLETED!';
@@ -1652,6 +1720,7 @@
             dom.workoutCompleteBanner.classList.remove('hidden');
 
             // Refresh badges, history, and table
+            renderExerciseOptions();
             renderLevelDropdown();
             updateSetupUI();
             renderHistory();
@@ -1716,8 +1785,14 @@
                     dom.customExerciseRow.classList.add('hidden');
                     state.selectedExercise = val;
                     state.selectedLevel = getRememberedLevelForExercise(val);
-                    localStorage.setItem(STORAGE_KEYS.SELECTED_EX, val);
-                    localStorage.setItem(STORAGE_KEYS.SELECTED_LVL, state.selectedLevel);
+                    try {
+                        localStorage.setItem(STORAGE_KEYS.SELECTED_EX, val);
+                        localStorage.setItem(STORAGE_KEYS.SELECTED_LVL, state.selectedLevel);
+                    } catch (err) {}
+
+                    if (state.status === 'finished') {
+                        resetWorkout();
+                    }
                     renderLevelDropdown();
                     updateSetupUI();
                     renderFullTable();
@@ -1760,6 +1835,9 @@
                 dom.customExerciseInput.value = '';
                 dom.customExerciseRow.classList.add('hidden');
 
+                if (state.status === 'finished') {
+                    resetWorkout();
+                }
                 renderExerciseOptions();
                 renderLevelDropdown();
                 updateSetupUI();
@@ -1778,6 +1856,7 @@
             dom.levelSelect.addEventListener('change', (e) => {
                 setLevelForCurrentExercise(parseInt(e.target.value, 10));
                 if (state.status === 'finished') resetWorkout();
+                renderExerciseOptions();
                 updateSetupUI();
                 renderFullTable();
             });
@@ -1788,6 +1867,7 @@
                     setLevelForCurrentExercise(state.selectedLevel - 1);
                     dom.levelSelect.value = state.selectedLevel;
                     if (state.status === 'finished') resetWorkout();
+                    renderExerciseOptions();
                     updateSetupUI();
                     renderFullTable();
                 }
@@ -1798,6 +1878,7 @@
                     setLevelForCurrentExercise(state.selectedLevel + 1);
                     dom.levelSelect.value = state.selectedLevel;
                     if (state.status === 'finished') resetWorkout();
+                    renderExerciseOptions();
                     updateSetupUI();
                     renderFullTable();
                 }
@@ -1844,6 +1925,7 @@
                 if (state.selectedLevel < 31) {
                     setLevelForCurrentExercise(state.selectedLevel + 1);
                     resetWorkout();
+                    renderExerciseOptions();
                     renderLevelDropdown();
                     updateSetupUI();
                     renderFullTable();
@@ -1905,10 +1987,72 @@
                 saveHistory();
                 dom.clearHistoryConfirmBox.classList.add('hidden');
                 renderHistory();
+                renderExerciseOptions();
                 renderLevelDropdown();
                 updateSetupUI();
                 renderFullTable();
                 showToast('Workout history cleared');
+            });
+
+            // Hidden Dev / Test Controls (tap 'G' logo 5 times to toggle)
+            dom.brandLogoTrigger.addEventListener('click', () => {
+                state.logoTapCount += 1;
+                clearTimeout(state.logoTapResetTimer);
+                state.logoTapResetTimer = setTimeout(() => {
+                    state.logoTapCount = 0;
+                }, 1500);
+
+                if (state.logoTapCount >= 5) {
+                    state.logoTapCount = 0;
+                    const isHidden = dom.devTestBar.classList.toggle('hidden');
+                    if (!isHidden) {
+                        showToast('Dev / Test bar unlocked');
+                    }
+                }
+            });
+
+            dom.devCloseBtn.addEventListener('click', () => {
+                dom.devTestBar.classList.add('hidden');
+                if (state.speedMultiplier !== 1) {
+                    if (state.status === 'prep' || state.status === 'running') {
+                        const now = performance.now();
+                        state.elapsedBeforePauseMs += (now - state.phaseStartTimestamp) * state.speedMultiplier;
+                        state.phaseStartTimestamp = now;
+                    }
+                    state.speedMultiplier = 1;
+                    dom.devSpeedToggleBtn.textContent = 'Speed: 1x';
+                }
+            });
+
+            dom.devSpeedToggleBtn.addEventListener('click', () => {
+                const now = performance.now();
+                if (state.status === 'prep' || state.status === 'running') {
+                    state.elapsedBeforePauseMs += (now - state.phaseStartTimestamp) * state.speedMultiplier;
+                    state.phaseStartTimestamp = now;
+                }
+                const speeds = [1, 10, 30];
+                const nextIdx = (speeds.indexOf(state.speedMultiplier) + 1) % speeds.length;
+                state.speedMultiplier = speeds[nextIdx];
+                dom.devSpeedToggleBtn.textContent = `Speed: ${state.speedMultiplier}x`;
+                showToast(`Timer speed: ${state.speedMultiplier}x`);
+            });
+
+            dom.devFastForwardBtn.addEventListener('click', () => {
+                ensureAudioContext();
+                switchTab('timer');
+
+                const targetElapsedMs = (WORKOUT_DURATION_SEC - 10) * 1000; // Jump to 04:50 (final 10s)
+                dom.workoutCompleteBanner.classList.add('hidden');
+                state.status = 'running';
+                state.elapsedBeforePauseMs = targetElapsedMs;
+                state.phaseStartTimestamp = performance.now();
+                state.lastSetIndex = -1; // Force final set cue & flash to trigger cleanly
+                state.lastBeepSecond = null;
+
+                updateSetupUI();
+                updateStartPauseButton('pause');
+                startTimerLoop();
+                showToast('Jumped to final 10 seconds!');
             });
         }
 
